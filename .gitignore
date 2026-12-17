@@ -1,0 +1,28 @@
+# Containerlab runtime artifacts
+clab-*/
+.clab-*.bak
+.clab-*.yml.bak
+
+# Licenses (keep outside repository)
+*.lic
+
+# Ansible runtime artifacts, installed collections, and generated backups
+collections/
+backups/
+*.retry
+.ansible/
+__pycache__/
+*.pyc
+
+# Agent metadata and scratch
+.agent/
+.gemini/
+
+# OS & editor temporary files
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo
+.vscode/
+.idea/

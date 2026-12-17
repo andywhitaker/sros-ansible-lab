@@ -1,0 +1,52 @@
+---
+# Tear down lab-managed SR OS configuration in reverse dependency order.
+- name: Reset lab-managed SR OS configuration via gNMI Set delete
+  hosts: sros
+  gather_facts: false
+
+  tasks:
+    - name: Delete BGP and IS-IS routing protocols
+      nokia.openconfig.gnmi_set:
+        prefix: /configure/router[router-name=Base]
+        delete:
+          - bgp
+          - "isis[isis-instance={{ isis_instance }}]"
+
+    - name: Delete Router Base point-to-point transit interfaces
+      nokia.openconfig.gnmi_set:
+        delete:
+          - "/configure/router[router-name=Base]/interface[interface-name={{ item.name }}]"
+      loop: "{{ interfaces }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Delete system IPv4 address, router-id, and AS number
+      nokia.openconfig.gnmi_set:
+        prefix: /configure/router[router-name=Base]
+        delete:
+          - interface[interface-name=system]/ipv4
+          - router-id
+          - autonomous-system
+
+    - name: Delete breakout 100G Ethernet ports
+      nokia.openconfig.gnmi_set:
+        delete:
+          - "/configure/port[port-id={{ item.id }}]"
+      loop: "{{ ports }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Delete 100G QSFP28 connector breakouts
+      nokia.openconfig.gnmi_set:
+        delete:
+          - "/configure/port[port-id={{ item.id }}]"
+      loop: "{{ connectors }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Delete lab system metadata
+      nokia.openconfig.gnmi_set:
+        prefix: /configure
+        delete:
+          - system/location
+          - system/contact

@@ -1,0 +1,70 @@
+---
+# Autonomous SR OS rollback timer demo: disable IS-IS, withhold confirm/cancel, verify self-heal
+- name: Demonstrate autonomous SR OS on-box rollback timer
+  hosts: sros
+  gather_facts: false
+
+  vars:
+    commit_id: "lab-rollback-demo"
+    rollback_duration: "25s"
+
+  tasks:
+    - name: Push breaking IS-IS change and verify autonomous rollback on failure
+      block:
+        - name: Disable IS-IS instance with CommitRequest (breaking change)
+          nokia.openconfig.gnmi_set:
+            prefix: /configure
+            encoding: json
+            commit_id: "{{ commit_id }}"
+            commit_request: true
+            rollback_duration: "{{ rollback_duration }}"
+            update:
+              - path: "router[router-name=Base]/isis[isis-instance={{ isis_instance }}]/admin-state"
+                value: disable
+          diff: true
+
+        - name: Ping remote loopback via gNOI System.Ping (expected to fail)
+          nokia.openconfig.gnoi_system_ping:
+            destination: "{{ ibgp_neighbors[0].ip }}"
+            source: "{{ system_ip }}"
+            count: 2
+            interval: "1s"
+          register: ping
+
+        - name: Assert 2/2 ping replies received
+          ansible.builtin.assert:
+            that: ((ping.output | from_json | last).received | default(0)) == 2
+
+        - name: Confirm the gNMI transaction (never reached)
+          nokia.openconfig.gnmi_set:
+            commit_id: "{{ commit_id }}"
+            commit_confirm: true
+      rescue:
+        # Intentionally withhold commit_confirm and commit_cancel so SR OS's on-box timer reverts IS-IS.
+        - name: Wait for SR OS rollback timer to restore IS-IS admin-state
+          nokia.openconfig.gnmi_get:
+            type: config
+            prefix: /configure
+            encoding: json
+            values_only: true
+            path:
+              - "router[router-name=Base]/isis[isis-instance={{ isis_instance }}]/admin-state"
+          register: rollback_state
+          retries: 30
+          delay: 3
+          until: (rollback_state.output | default('[]') | from_json) == ['enable']
+
+        - name: Wait for IS-IS reconvergence and loopback reachability
+          nokia.openconfig.gnoi_system_ping:
+            destination: "{{ ibgp_neighbors[0].ip }}"
+            source: "{{ system_ip }}"
+            count: 2
+            interval: "1s"
+          register: recovery_ping
+          retries: 15
+          delay: 3
+          until: recovery_ping is succeeded and ((recovery_ping.output | from_json | last).received | default(0)) == 2
+
+        - name: Confirm autonomous rollback recovery
+          ansible.builtin.debug:
+            msg: "AUTO-ROLLED BACK [{{ commit_id }}]: IS-IS restored to 'enable' and ping {{ system_ip }} -> {{ ibgp_neighbors[0].ip }} is 2/2 OK"

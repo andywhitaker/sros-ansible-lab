@@ -1,0 +1,207 @@
+---
+# =============================================================================
+# Master Turnkey Playbook — Full Nokia SR OS Fabric Configuration over gNMI
+# =============================================================================
+# Configures a 3-node 7750 SR-1 full-mesh triangle using native SR OS YANG
+# paths (/configure/...) with encoding: json so YAML dicts stay clean without
+# nokia-conf: prefixes.
+#
+# gNMI Set Concepts:
+#   - Operations: `update` merges only the specified keys/leaves into existing
+#     config; `replace` authoritatively overwrites the target subtree (removing
+#     unlisted items); `delete` removes the target path.
+#   - Persistence: Each gNMI Set commits atomically to the SR OS running
+#     configuration, NOT startup (cf3:/config.cfg). Run `admin save` on SR OS
+#     to persist changes across router reboots.
+#   - Task Granularity: Tasks below use `loop:` per port/interface/neighbor for
+#     readable per-item diffs and output. Production playbooks often batch
+#     multiple paths into a single `update:` list for fewer atomic commits.
+#   - Check & Diff: With `nokia.openconfig.gnmi_set`, `--check -v` builds and
+#     displays the gNMI SetRequest locally without sending it (`changed=0`);
+#     `--diff` shows the live `--- before` / `+++ after` JSON diff when
+#     applying changes.
+#
+# Run all sections:     ansible-playbook playbooks/site.yml
+# Apply with live diff: ansible-playbook playbooks/site.yml --diff
+# Dry-run request view: ansible-playbook playbooks/site.yml --check -v
+# Run a single tag:     ansible-playbook playbooks/site.yml --tags isis
+# Available tags:       system, ports, interfaces, isis, bgp
+# =============================================================================
+- name: Configure Nokia SR OS 3-node full-mesh fabric via gNMI
+  hosts: sros
+  gather_facts: false
+
+  tasks:
+    # -------------------------------------------------------------------------
+    # 1. System Metadata
+    # -------------------------------------------------------------------------
+    - name: Configure system metadata (location and contact)
+      tags: [system]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure
+        encoding: json
+        update:
+          - path: system/location
+            value: "{{ system_location }}"
+          - path: system/contact
+            value: "{{ system_contact }}"
+
+    # -------------------------------------------------------------------------
+    # 2. 100G QSFP28 Connectors & Ethernet Ports (with LLDP)
+    # -------------------------------------------------------------------------
+    - name: Configure 100G QSFP28 connector breakouts
+      tags: [ports]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure
+        encoding: json
+        update:
+          - path: "port[port-id={{ item.id }}]"
+            value:
+              admin-state: enable
+              description: "{{ item.description }}"
+              connector:
+                breakout: "{{ item.breakout }}"
+      loop: "{{ connectors }}"
+      loop_control:
+        label: "{{ item.id }} ({{ item.breakout }})"
+
+    - name: Configure 100G Ethernet ports and LLDP tx/rx
+      tags: [ports]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure
+        encoding: json
+        update:
+          - path: "port[port-id={{ item.id }}]"
+            value:
+              admin-state: enable
+              description: "{{ item.description }}"
+              ethernet:
+                mode: "{{ item.mode }}"
+                encap-type: "{{ item.encap_type }}"
+                lldp:
+                  dest-mac:
+                    - mac-type: nearest-bridge
+                      port-id-subtype: tx-if-name
+                      receive: true
+                      transmit: true
+                      tx-tlvs:
+                        sys-name: true
+                        port-desc: true
+      loop: "{{ ports }}"
+      loop_control:
+        label: "{{ item.id }} ({{ item.description }})"
+
+    # -------------------------------------------------------------------------
+    # 3. Router Base — Identity, System Loopback & Transit Interfaces
+    # -------------------------------------------------------------------------
+    - name: Configure Router Base identity and system loopback interface
+      tags: [interfaces]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure/router[router-name=Base]
+        encoding: json
+        update:
+          - path: autonomous-system
+            value: "{{ bgp_asn | int }}"
+          - path: router-id
+            value: "{{ router_id }}"
+          - path: interface[interface-name=system]
+            value:
+              admin-state: enable
+              ipv4:
+                primary:
+                  address: "{{ system_ip }}"
+                  prefix-length: 32
+
+    - name: Configure Router Base point-to-point transit interfaces
+      tags: [interfaces]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure/router[router-name=Base]
+        encoding: json
+        update:
+          - path: "interface[interface-name={{ item.name }}]"
+            value:
+              admin-state: enable
+              description: "{{ item.description }}"
+              port: "{{ item.port }}"
+              ipv4:
+                primary:
+                  address: "{{ item.ipv4_address }}"
+                  prefix-length: "{{ item.prefix_length | int }}"
+      loop: "{{ interfaces }}"
+      loop_control:
+        label: "{{ item.name }} ({{ item.ipv4_address }}/{{ item.prefix_length }})"
+
+    # -------------------------------------------------------------------------
+    # 4. IS-IS Instance 0 — Level-2 Underlay
+    # -------------------------------------------------------------------------
+    - name: Configure IS-IS instance 0 (Level-2, wide metrics, passive system)
+      tags: [isis]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure/router[router-name=Base]
+        encoding: json
+        update:
+          - path: "isis[isis-instance={{ isis_instance }}]"
+            value:
+              admin-state: enable
+              level-capability: "2"
+              area-address:
+                - "{{ isis_area }}"
+              level:
+                - level-number: "2"
+                  wide-metrics-only: true
+              interface:
+                - interface-name: system
+                  passive: true
+
+    - name: Configure IS-IS point-to-point transit interfaces
+      tags: [isis]
+      nokia.openconfig.gnmi_set:
+        prefix: "/configure/router[router-name=Base]/isis[isis-instance={{ isis_instance }}]"
+        encoding: json
+        update:
+          - path: "interface[interface-name={{ item.name }}]"
+            value:
+              interface-type: point-to-point
+              level:
+                - level-number: "2"
+                  metric: "{{ item.isis_metric | default(isis_default_metric) | int }}"
+      loop: "{{ interfaces }}"
+      loop_control:
+        label: "{{ item.name }} (p2p, L2 metric {{ item.isis_metric | default(isis_default_metric) }})"
+
+    # -------------------------------------------------------------------------
+    # 5. iBGP Full-Mesh Control Plane (AS 65000 over System Loopbacks)
+    # -------------------------------------------------------------------------
+    - name: Configure iBGP global settings and peer group
+      tags: [bgp]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure/router[router-name=Base]
+        encoding: json
+        update:
+          - path: bgp
+            value:
+              admin-state: enable
+              connect-retry: 5
+              group:
+                - group-name: "{{ bgp_group_name }}"
+                  admin-state: enable
+                  type: internal
+                  peer-as: "{{ bgp_asn | int }}"
+                  local-address: "{{ system_ip }}"
+                  family:
+                    ipv4: true
+
+    - name: Configure iBGP full-mesh neighbors
+      tags: [bgp]
+      nokia.openconfig.gnmi_set:
+        prefix: /configure/router[router-name=Base]/bgp
+        encoding: json
+        update:
+          - path: "neighbor[ip-address={{ item.ip }}]"
+            value:
+              admin-state: enable
+              description: "{{ item.description }}"
+              group: "{{ bgp_group_name }}"
+      loop: "{{ ibgp_neighbors }}"
+      loop_control:
+        label: "{{ item.ip }} ({{ item.description }})"

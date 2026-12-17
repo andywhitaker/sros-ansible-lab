@@ -1,0 +1,54 @@
+---
+# Safe gNMI Commit Confirmed: CommitRequest -> gNOI ping -> CommitConfirm (or CommitCancel)
+- name: Apply IS-IS metric change with gNMI Commit Confirmed
+  hosts: sros
+  gather_facts: false
+
+  vars:
+    commit_id: "lab-isis-metric"
+    rollback_duration: "25s"
+    commit_isis_metric: 25
+    target_isis_interface: "{{ day2_isis_interface | default(interfaces[0].name) }}"
+
+  tasks:
+    - name: Push candidate IS-IS metric, validate reachability, and confirm
+      block:
+        - name: Push candidate IS-IS L2 metric with CommitRequest
+          nokia.openconfig.gnmi_set:
+            prefix: "/configure/router[router-name=Base]/isis[isis-instance={{ isis_instance }}]"
+            encoding: json
+            commit_id: "{{ commit_id }}"
+            commit_request: true
+            rollback_duration: "{{ rollback_duration }}"
+            update:
+              - path: "interface[interface-name={{ target_isis_interface }}]/level[level-number=2]/metric"
+                value: "{{ commit_isis_metric | int }}"
+          diff: true
+
+        - name: Ping remote loopback via gNOI System.Ping
+          nokia.openconfig.gnoi_system_ping:
+            destination: "{{ ibgp_neighbors[0].ip }}"
+            source: "{{ system_ip }}"
+            count: 2
+            interval: "1s"
+          register: ping
+
+        - name: Assert 2/2 ping replies received
+          ansible.builtin.assert:
+            that: ((ping.output | from_json | last).received | default(0)) == 2
+            fail_msg: "Ping {{ system_ip }} -> {{ ibgp_neighbors[0].ip }} failed: {{ ping.output | from_json | last }}"
+            success_msg: "Ping {{ system_ip }} -> {{ ibgp_neighbors[0].ip }} succeeded (2/2)"
+
+        - name: Confirm the gNMI transaction (CommitConfirm)
+          nokia.openconfig.gnmi_set:
+            commit_id: "{{ commit_id }}"
+            commit_confirm: true
+      rescue:
+        - name: Cancel the unconfirmed transaction immediately (CommitCancel)
+          nokia.openconfig.gnmi_set:
+            commit_id: "{{ commit_id }}"
+            commit_cancel: true
+
+        - name: Fail play after cancelling transaction
+          ansible.builtin.fail:
+            msg: "Post-change validation failed — cancelled transaction '{{ commit_id }}' on {{ inventory_hostname }}."

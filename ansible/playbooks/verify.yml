@@ -1,0 +1,71 @@
+---
+# Verify SR OS ports, IS-IS Level-2 adjacencies, iBGP sessions, and gNOI loopback pings.
+- name: Verify SR OS ports, IS-IS adjacencies, iBGP sessions, and gNOI pings
+  hosts: sros
+  gather_facts: false
+
+  tasks:
+    - name: Verify 100G Ethernet ports are operationally UP
+      nokia.openconfig.gnmi_get:
+        type: state
+        values_only: true
+        path:
+          - "/state/port[port-id={{ item.id }}]/oper-state"
+      register: port_state
+      retries: 10
+      delay: 3
+      until: port_state.output | from_json == ['up']
+      loop: "{{ ports }}"
+      loop_control:
+        label: "{{ item.id }}"
+
+    - name: Verify IS-IS Level-2 adjacencies are UP
+      nokia.openconfig.gnmi_get:
+        type: state
+        values_only: true
+        prefix: "/state/router[router-name=Base]/isis[isis-instance={{ isis_instance }}]"
+        path:
+          - "interface[interface-name={{ item.name }}]/adjacency/oper-state"
+          - "interface[interface-name={{ item.name }}]/adjacency/usage"
+      register: isis_adj
+      retries: 15
+      delay: 4
+      until: isis_adj.output | from_json == ['up', 'level2']
+      loop: "{{ interfaces }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Verify iBGP full-mesh sessions are Established
+      nokia.openconfig.gnmi_get:
+        type: state
+        values_only: true
+        path:
+          - "/state/router[router-name=Base]/bgp/neighbor[ip-address={{ item.ip }}]/statistics/session-state"
+      register: bgp_peer
+      retries: 18
+      delay: 5
+      until: bgp_peer.output | from_json == ['Established']
+      loop: "{{ ibgp_neighbors }}"
+      loop_control:
+        label: "{{ item.ip }} ({{ item.description }})"
+
+    - name: Ping remote system loopbacks via gNOI System.Ping
+      nokia.openconfig.gnoi_system_ping:
+        destination: "{{ item.ip }}"
+        source: "{{ system_ip }}"
+        count: 3
+        interval: 1s
+      loop: "{{ ibgp_neighbors }}"
+      loop_control:
+        label: "{{ system_ip }} -> {{ item.ip }}"
+      register: gnoi_pings
+
+    - name: Assert 100% gNOI ping reachability to all remote loopbacks
+      ansible.builtin.assert:
+        that:
+          - ((item.output | from_json) | last).received | default(0) | int == 3
+        quiet: true
+        fail_msg: "Ping {{ system_ip }} -> {{ item.item.ip }} failed: {{ (item.output | from_json) | last }}"
+      loop: "{{ gnoi_pings.results }}"
+      loop_control:
+        label: "{{ system_ip }} -> {{ item.item.ip }}"

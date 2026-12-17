@@ -1,0 +1,38 @@
+---
+# Discover gNMI capabilities, native SR OS state, and OpenConfig state.
+- name: Discover Nokia SR OS capabilities, native state, and OpenConfig state
+  hosts: sros
+  gather_facts: false
+
+  tasks:
+    - name: Query gNMI server capabilities
+      nokia.openconfig.gnmi_capabilities:
+      register: caps
+
+    - name: Query native SR OS software version, card, and port state
+      nokia.openconfig.gnmi_get:
+        type: state
+        path:
+          - /state/system/version/version-number
+          - /state/card/equipped-type
+          - /state/port/oper-state
+      register: native_state
+
+    - name: Query OpenConfig LLDP neighbors and interface state
+      nokia.openconfig.gnmi_get:
+        origin: openconfig
+        type: state
+        path:
+          - /lldp/interfaces/interface/neighbors/neighbor/state/system-name
+          - /lldp/interfaces/interface/neighbors/neighbor/state/port-id
+          - /interfaces/interface/state/oper-status
+      register: oc_state
+
+    - name: Display capabilities, native state, and OpenConfig state
+      ansible.builtin.debug:
+        msg:
+          gnmi_version: "{{ caps.gnmi_version }}"
+          encodings: "{{ caps.encodings }}"
+          advertised_models: "{{ caps.models | length }}"
+          native_state: "{{ (native_state.output | nokia.openconfig.strip_yang_prefixes).state }}"
+          openconfig_state: "{{ oc_state.output | nokia.openconfig.strip_yang_prefixes }}"

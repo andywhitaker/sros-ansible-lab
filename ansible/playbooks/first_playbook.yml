@@ -1,0 +1,56 @@
+---
+# =============================================================================
+# My First Ansible Playbook — Static Write & Read on sr1 over gNMI
+# =============================================================================
+# A minimal, beginner-friendly playbook with hardcoded values (no inventory
+# variables, no loops, no templates). It teaches the core Ansible anatomy:
+#   1. Target one router (`sr1`) over gRPC/gNMI
+#   2. Push two static fields (`location` and `contact`) with `gnmi_set`
+#   3. Read `/configure/system` back from the router with `gnmi_get`
+#   4. Print the result on screen with `debug`
+#
+# Try running it twice in a row:
+#   ansible-playbook playbooks/first_playbook.yml
+#   - Run 1: reports `changed=1` because sr1's location is updated
+#   - Run 2: reports `changed=0` (idempotent — desired state already matches)
+#
+# Restore baseline inventory values afterward:
+#   ansible-playbook playbooks/site.yml --limit sr1 --diff
+# =============================================================================
+
+# A "play" maps target hosts to an ordered list of tasks.
+- name: Configure and verify system metadata on sr1 (static playbook)
+  hosts: sr1            # Run only against sr1 from inventory/hosts.yml
+  gather_facts: false   # Skip Linux SSH facts; we manage SR OS over gNMI
+
+  tasks:
+    # Task 1 — WRITE: Push static location and contact values to /configure/system.
+    # `update` merges only these fields and leaves the rest of /configure/system intact.
+    # `encoding: json` lets us write plain field names without YANG module prefixes.
+    - name: Set static system location and contact on sr1
+      nokia.openconfig.gnmi_set:
+        prefix: /configure
+        encoding: json
+        update:
+          - path: system
+            value:
+              location: "Lab Rack 1 - Static Playbook"
+              contact: "netops@example.com"
+
+    # Task 2 — READ: Query /configure/system back from sr1 to confirm the change.
+    # `depth: 1` returns only the top-level fields (name, location, contact).
+    # `register` saves the module's output into a variable for the next task.
+    - name: Read back /configure/system from sr1
+      nokia.openconfig.gnmi_get:
+        type: config
+        prefix: /configure
+        encoding: json
+        depth: 1
+        path:
+          - system
+      register: system_config
+
+    # Task 3 — PRINT: Parse the JSON string returned by gNMI and display it cleanly.
+    - name: Display the system configuration returned by sr1
+      ansible.builtin.debug:
+        msg: "{{ system_config.output | from_json }}"

@@ -1,0 +1,73 @@
+name: sros-ansible
+prefix: ""
+
+mgmt:
+  network: sros-ansible-mgmt
+  ipv4-subnet: 172.30.40.0/24
+
+topology:
+  kinds:
+    nokia_srsim:
+      image: localhost/nokia/srsim:26.10.R1
+      license: ~/licenses/srsim26.lic
+      type: sr-1
+      startup-config: configs/sros/base.partial.cfg
+
+  nodes:
+    # =========================================================================
+    # Nokia 7750 SR-1 Routers (3-node full-mesh: IS-IS L2 underlay + iBGP)
+    # =========================================================================
+    sr1:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.30.40.11
+      components:
+        - slot: A
+          type: cpm-1
+          mda:
+            - slot: 1
+              type: me12-100gb-qsfp28
+
+    sr2:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.30.40.12
+      components:
+        - slot: A
+          type: cpm-1
+          mda:
+            - slot: 1
+              type: me12-100gb-qsfp28
+
+    sr3:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.30.40.13
+      components:
+        - slot: A
+          type: cpm-1
+          mda:
+            - slot: 1
+              type: me12-100gb-qsfp28
+
+    # =========================================================================
+    # Ansible Control Node (stock upstream image, zero custom Dockerfile/entrypoint)
+    # Ships Python 3.14, ansible-core, grpcio, protobuf, and PyYAML out of the box
+    # =========================================================================
+    ansible:
+      kind: linux
+      image: ghcr.io/ansible/community-ansible-dev-tools:v26.11.1
+      user: "${CLAB_USER:-1000:1000}"
+      mgmt-ipv4: 172.30.40.20
+      env:
+        ANSIBLE_CONFIG: /workdir/ansible.cfg
+        PS1: '\h:\w\$ '
+      binds:
+        - ./ansible:/workdir
+      cmd: sleep infinity
+
+  links:
+    # Full-mesh 100G QSFP28 data-plane triangle
+    # sr1 (10.12.0.0/31) <-> sr2 (10.12.0.1/31)
+    - endpoints: ["sr1:1/1/c1/1", "sr2:1/1/c1/1"]
+    # sr1 (10.13.0.0/31) <-> sr3 (10.13.0.1/31)
+    - endpoints: ["sr1:1/1/c2/1", "sr3:1/1/c1/1"]
+    # sr2 (10.23.0.0/31) <-> sr3 (10.23.0.1/31)
+    - endpoints: ["sr2:1/1/c2/1", "sr3:1/1/c2/1"]

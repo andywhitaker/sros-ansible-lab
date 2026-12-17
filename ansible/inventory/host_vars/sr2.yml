@@ -1,0 +1,53 @@
+---
+# =============================================================================
+# Host Variables: sr2 (Nokia 7750 SR-1, 172.30.40.12)
+# =============================================================================
+# SR OS auto-derives the IS-IS System ID from system_ip (10.0.0.2 -> 0100.0000.0002),
+# combining it with isis_area (49.0001) to form NET 49.0001.0100.0000.0002.00.
+system_ip: 10.0.0.2
+router_id: 10.0.0.2
+
+# 100G QSFP28 connectors (MDA 1/1: me12-100gb-qsfp28)
+connectors:
+  - id: 1/1/c1
+    breakout: c1-100g
+    description: "100G QSFP28 connector to sr1"
+  - id: 1/1/c2
+    breakout: c1-100g
+    description: "100G QSFP28 connector to sr3"
+
+# Breakout 100G Ethernet ports with LLDP enabled
+ports:
+  - id: 1/1/c1/1
+    description: "to-sr1:1/1/c1/1"
+    mode: network
+    encap_type: "null"
+  - id: 1/1/c2/1
+    description: "to-sr3:1/1/c2/1"
+    mode: network
+    encap_type: "null"
+
+# Router Base point-to-point transit interfaces
+interfaces:
+  - name: to-sr1
+    port: 1/1/c1/1
+    description: "100G transit link to sr1"
+    ipv4_address: 10.12.0.1
+    prefix_length: 31
+    isis_metric: 10
+  - name: to-sr3
+    port: 1/1/c2/1
+    description: "100G transit link to sr3"
+    ipv4_address: 10.23.0.0
+    prefix_length: 31
+    isis_metric: 10
+
+# Full-mesh iBGP peers in AS 65000 (peering via system loopbacks)
+ibgp_neighbors:
+  - ip: 10.0.0.1
+    description: "sr1 (iBGP full-mesh)"
+  - ip: 10.0.0.3
+    description: "sr3 (iBGP full-mesh)"
+
+# Target IS-IS interface for symmetric Day-2 metric drain (sr1 <-> sr2 metric 10 -> 50 drains via sr3)
+day2_isis_interface: to-sr1

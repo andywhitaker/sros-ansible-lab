@@ -1,0 +1,4 @@
+---
+collections:
+  - name: nokia.openconfig
+    version: ">=2.0.5"

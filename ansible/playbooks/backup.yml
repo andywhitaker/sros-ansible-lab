@@ -1,0 +1,14 @@
+---
+# Save full SR OS running configuration snapshots to backups/<host>-config.json.
+# gnmi_set with backup: true writes pretty-printed JSON and auto-creates dir_path.
+- name: Back up Nokia SR OS configurations to backups/
+  hosts: sros
+  gather_facts: false
+
+  tasks:
+    - name: Save full SR OS configuration snapshot as JSON
+      nokia.openconfig.gnmi_set:
+        backup: true
+        backup_options:
+          dir_path: "{{ playbook_dir }}/../backups"
+          filename: "{{ inventory_hostname }}-config.json"

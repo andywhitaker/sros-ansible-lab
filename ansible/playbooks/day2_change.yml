@@ -1,0 +1,31 @@
+---
+# Day-2 change with pre-change backup and live diff (revert via: site.yml --diff)
+- name: Apply Day-2 system metadata and IS-IS metric drain
+  hosts: sros
+  gather_facts: false
+
+  tasks:
+    - name: Update system location and contact (with pre-change backup)
+      nokia.openconfig.gnmi_set:
+        prefix: /configure
+        encoding: json
+        backup: true
+        backup_options:
+          dir_path: "{{ playbook_dir }}/../backups"
+          filename: "{{ inventory_hostname }}-pre-day2.json"
+        update:
+          - path: system/location
+            value: "{{ day2_system_location }}"
+          - path: system/contact
+            value: "{{ day2_system_contact }}"
+      diff: true
+
+    - name: Raise IS-IS L2 metric to drain traffic onto transit path
+      nokia.openconfig.gnmi_set:
+        prefix: "/configure/router[router-name=Base]/isis[isis-instance={{ isis_instance }}]"
+        encoding: json
+        update:
+          - path: "interface[interface-name={{ day2_isis_interface }}]/level[level-number=2]/metric"
+            value: "{{ day2_isis_metric | int }}"
+      diff: true
+      when: day2_isis_interface is defined

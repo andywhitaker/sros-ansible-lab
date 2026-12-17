@@ -1,0 +1,36 @@
+---
+# =============================================================================
+# Nokia SR OS Group Variables (nokia.openconfig.grpc)
+# =============================================================================
+# Containerlab's nokia_srsim exposes plaintext gRPC (gNMI + gNOI System) on
+# TCP port 57400 using default credentials (admin / NokiaSros1!).
+# Leaving TLS certificate options and ansible_grpc_validate_certs unset
+# instructs nokia.openconfig.grpc to open an insecure (plaintext) channel.
+ansible_connection: nokia.openconfig.grpc
+ansible_port: 57400
+ansible_user: admin
+ansible_password: "{{ lookup('env', 'SROS_PASSWORD') | default('NokiaSros1!', true) }}"
+# gRPC channel options (grpc.max_receive_message_length: 67108864) are configured under [grpc_connection] in ansible.cfg.
+
+# -----------------------------------------------------------------------------
+# System Metadata (baseline)
+# -----------------------------------------------------------------------------
+system_location: "Nokia SR OS Ansible Lab"
+system_contact: "netops@example.com"
+
+# -----------------------------------------------------------------------------
+# Underlay (IS-IS) & Overlay Control Plane (iBGP) Defaults
+# -----------------------------------------------------------------------------
+isis_instance: 0
+isis_area: "49.0001"
+isis_default_metric: 10
+
+bgp_asn: 65000
+bgp_group_name: "ibgp"
+
+# -----------------------------------------------------------------------------
+# Day-2 Safe Change Parameters (used by playbooks/day2_change.yml)
+# -----------------------------------------------------------------------------
+day2_system_location: "Nokia SR OS Ansible Lab - Bldg A / Rack 42"
+day2_system_contact: "noc-oncall@example.com"
+day2_isis_metric: 50
