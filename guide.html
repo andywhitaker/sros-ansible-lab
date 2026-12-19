@@ -4449,13 +4449,13 @@ day2_isis_interface: to-sr2</code></pre>
                 <h3 class="substep-title">1. Discover YANG paths straight from SR OS MD-CLI</h3>
               </label>
               <p class="substep-prose">
-                You never have to guess gNMI paths or field names for SR OS. SSH into <code>sr1</code> (<code>admin</code> / <code>NokiaSros1!</code>), inspect the running configuration with <code>admin show configuration</code>, enter <code>configure read-only</code> (SR OS 26.10.R1 MD-CLI requires an explicit mode like <code>read-only</code> or <code>private</code>), navigate to <code>system</code>, and run <code>pwc json-instance-path</code> + <code>info json</code>.
+                You never have to guess gNMI paths or field names for SR OS. SSH into <code>sr1</code> (<code>admin</code> / <code>NokiaSros1!</code>), inspect the running configuration with <code>admin show configuration</code>, enter <code>configure read-only</code> (SR OS 26.10.R1 MD-CLI requires an explicit mode like <code>read-only</code> or <code>private</code>), navigate to <code>system</code>, and run <code>pwc gnmi-path</code> + <code>info json</code>.
               </p>
               <p class="substep-prose">
-                SR OS prints the exact YANG path (<code>/nokia-conf:configure/system</code>) and JSON structure at that level — simply drop the leading <code>nokia-conf:</code> prefix when writing <code>path:</code> and <code>value:</code> in your Ansible playbooks. You can also browse every path and valid field type anytime in the <a href="https://yangbrowser.nokia.com/sros/26.10.R1" target="_blank" rel="noopener noreferrer">Nokia SR OS 26.10.R1 YANG Browser &nearr;</a>.
+                SR OS prints the ready-to-use gNMI path (<code>/configure/system</code> — with no <code>nokia-conf:</code> prefix and unquoted list keys like <code>[router-name=Base]</code>) plus the JSON structure at that level, ready to map directly to <code>prefix:</code>, <code>path:</code>, and <code>value:</code> in your Ansible playbooks. You can also browse every path and valid field type anytime in the <a href="https://yangbrowser.nokia.com/sros/26.10.R1" target="_blank" rel="noopener noreferrer">Nokia SR OS 26.10.R1 YANG Browser &nearr;</a>.
               </p>
               <div class="callout-expected">
-                <span class="callout-expected-label">Expected:</span> <code>pwc json-instance-path</code> outputs <code>/nokia-conf:configure/system</code> and <code>info json</code> prints the JSON keys for <code>location</code> and <code>contact</code> at the current level.
+                <span class="callout-expected-label">Expected:</span> <code>pwc gnmi-path</code> outputs <code>/configure/system</code> and <code>info json</code> prints the JSON keys for <code>location</code> and <code>contact</code> at the current level.
               </div>
             </div>
             <div class="substep-right">
@@ -4554,7 +4554,7 @@ day2_isis_interface: to-sr2</code></pre>
                   <pre class="term-pre"><code class="term-code" data-lang="sros">admin show configuration
 configure read-only
 system
-pwc json-instance-path
+pwc gnmi-path
 info json
 exit all</code></pre>
                 </div>
@@ -6054,7 +6054,7 @@ ansible-playbook playbooks/discover.yml -vv</code></pre>
                 <tr>
                   <td><span class="clab-only-plugin">Right-click <code>sr1</code> &rarr; <strong>SSH</strong> (<code>admin</code> / <code>NokiaSros1!</code>)</span><span class="clab-only-cli"><code>ssh admin@172.30.40.11</code></span></td>
                   <td><span class="clab-only-plugin">VS Code Plugin</span><span class="clab-only-cli">Host</span></td>
-                  <td>Open SR OS MD-CLI on <code>sr1</code> (<code>configure read-only</code>, <code>pwc json-instance-path</code>, <code>info json</code>, <code>admin show configuration</code>)</td>
+                  <td>Open SR OS MD-CLI on <code>sr1</code> (<code>configure read-only</code>, <code>pwc gnmi-path</code>, <code>info json</code>, <code>admin show configuration</code>)</td>
                 </tr>
                 <tr><td><code>ansible-galaxy collection install -r requirements.yml</code></td><td><code>ansible</code></td><td>Install <code>nokia.openconfig</code> into <code>/workdir/collections</code> (<code>ansible/collections/</code> on host)</td></tr>
                 <tr><td><code>ansible sros -m nokia.openconfig.gnmi_capabilities</code></td><td><code>ansible</code></td><td>Read-only gNMI readiness &amp; capabilities probe across <code>sr1</code>&ndash;<code>sr3</code></td></tr>
@@ -6647,7 +6647,7 @@ ansible-playbook playbooks/discover.yml -vv</code></pre>
           work = work.replace(/\b(True|False|\d{2,8})\b/g, '<span class="syn-val">$1</span>');
         } else if (lang === 'sros') {
           work = work.replace(/^(\s*)(configure|commit|exit|show|admin|pwc|info)(?![-\w])/, '$1<span class="syn-kw">$2</span>');
-          work = work.replace(/(^|[^-\w])(router|isis|adjacency|bgp|summary|route-table|port|system|lldp|neighbor|configuration|information|interface|location|json-instance-path|json|all|save|admin-state|description|ipv4|primary|address|prefix-length|private|read-only)(?![-\w])/g, '$1<span class="syn-cmd">$2</span>');
+          work = work.replace(/(^|[^-\w])(router|isis|adjacency|bgp|summary|route-table|port|system|lldp|neighbor|configuration|information|interface|location|gnmi-path|json|all|save|admin-state|description|ipv4|primary|address|prefix-length|private|read-only)(?![-\w])/g, '$1<span class="syn-cmd">$2</span>');
           work = work.replace(/(^|[^-\w/])(enable|disable|\d{1,3}(?:\.\d{1,3}){3}(?:\/\d+)?|\d+\/\d+\/c\d+\/\d+|\d{1,5})(?![-\w/])/g, '$1<span class="syn-val">$2</span>');
         } else {
           work = work.replace(/^(sudo|containerlab|docker|ansible-playbook|ansible-galaxy|ansible-inventory|ansible-doc|ansible-lint|ansible|ssh|ls|mkdir|cp|head|chown|git|exit)\b/, '<span class="syn-kw">$1</span>');
